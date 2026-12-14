@@ -57,3 +57,12 @@ gpg --show-keys roles/common/files/ansible-ppa.asc   # confirm fingerprint + uid
 Update the fingerprint in the comment above the "Install ansible PPA signing
 key" task in `roles/common/tasks/main.yml` and in this section, then commit on
 a feature branch.
+
+## Duplicati version
+
+`desired_version` in `site.yml` is the minimum Duplicati version, not a pin.
+Duplicati can upgrade itself, so the role reads the package name and version
+from the downloaded `.deb` (`dpkg-deb --show`) and compares it with the
+installed version using `dpkg --compare-versions`. The package is installed
+only when Duplicati is missing or older; a newer self-upgraded install is left
+alone and the service is not restarted.
