@@ -51,10 +51,60 @@
     url: "https://updates.duplicati.com/canary/duplicati-{{ desired_version }}-linux-arm64-cli.deb"
     dest: "{{ ansible_facts['user_dir']  }}/Downloads/duplicati-{{ desired_version }}-linux-arm64-cli.deb"
 
+# Duplicati can upgrade itself, so only install when the downloaded package
+# is newer than what is installed; never downgrade.
+- name: Read Duplicati package name and version from deb
+  ansible.builtin.command:
+    argv:
+      - dpkg-deb
+      - --show
+      - --showformat=${Package}\n${Version}\n
+      - "{{ ansible_facts['user_dir'] }}/Downloads/duplicati-{{ desired_version }}-linux-arm64-cli.deb"
+  register: duplicati_deb_info
+  changed_when: false
+  check_mode: false
+
+- name: Gather installed package facts
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Determine installed Duplicati version
+  ansible.builtin.set_fact:
+    duplicati_deb_version: "{{ duplicati_deb_info.stdout_lines[1] }}"
+    duplicati_installed_version: >-
+      {{ ansible_facts.packages[duplicati_deb_info.stdout_lines[0]][0].version
+         if duplicati_deb_info.stdout_lines[0] in ansible_facts.packages else '' }}
+
+- name: Compare installed Duplicati version with desired version
+  ansible.builtin.command:
+    argv:
+      - dpkg
+      - --compare-versions
+      - "{{ duplicati_installed_version }}"
+      - lt
+      - "{{ duplicati_deb_version }}"
+  register: duplicati_version_compare
+  changed_when: false
+  failed_when: duplicati_version_compare.rc not in [0, 1]
+  check_mode: false
+  when: duplicati_installed_version | length > 0
+
 - name: Install Duplicati Package
   ansible.builtin.apt:
     deb: "{{ ansible_facts['user_dir'] }}/Downloads/duplicati-{{ desired_version }}-linux-arm64-cli.deb"
   register: duplicati_package
+  when: >-
+    duplicati_installed_version | length == 0
+    or duplicati_version_compare.rc == 0
+
+- name: Report skipped Duplicati install
+  ansible.builtin.debug:
+    msg: >-
+      Skipping Duplicati install: installed {{ duplicati_installed_version }}
+      is not older than {{ duplicati_deb_version }}
+  when:
+    - duplicati_installed_version | length > 0
+    - duplicati_version_compare.rc != 0
 
 - name: Duplicati Service
   ansible.builtin.service:
